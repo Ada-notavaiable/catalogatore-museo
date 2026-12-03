@@ -812,8 +812,18 @@ body {
   cursor: nwse-resize;
 }
 
+.square-guide {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed rgba(255, 255, 255, 0.75);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
 .photo-editor-tools {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
 }
 

@@ -138,6 +138,37 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
     setCrop({ x: 0, y: 0, w: 1, h: 1 });
   }
 
+  /** Ritaglia il quadrato più grande possibile dentro il riquadro attuale. */
+  function applySquareCrop() {
+    if (!rotatedWidth || !rotatedHeight) return;
+    const cropWidth = crop.w * rotatedWidth;
+    const cropHeight = crop.h * rotatedHeight;
+    const side = Math.min(cropWidth, cropHeight);
+    const left = crop.x * rotatedWidth + (cropWidth - side) / 2;
+    const top = crop.y * rotatedHeight + (cropHeight - side) / 2;
+    setCrop({
+      x: left / rotatedWidth,
+      y: top / rotatedHeight,
+      w: side / rotatedWidth,
+      h: side / rotatedHeight,
+    });
+  }
+
+  // La miniatura del foglio Inventario usa il quadrato centrale della foto: qui lo mostriamo.
+  const squareGuide = bitmap && rotatedWidth && rotatedHeight
+    ? (() => {
+        const cropWidth = crop.w * rotatedWidth;
+        const cropHeight = crop.h * rotatedHeight;
+        const side = Math.min(cropWidth, cropHeight);
+        return {
+          left: ((crop.x * rotatedWidth + (cropWidth - side) / 2) / rotatedWidth) * 100,
+          top: ((crop.y * rotatedHeight + (cropHeight - side) / 2) / rotatedHeight) * 100,
+          width: (side / rotatedWidth) * 100,
+          height: (side / rotatedHeight) * 100,
+        };
+      })()
+    : null;
+
   async function handleSave() {
     if (!bitmap || saving) return;
     setSaving(true);
@@ -237,6 +268,18 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
               <span className="crop-handle se" onPointerDown={(event) => startDrag('se', event)} />
             </div>
           )}
+          {squareGuide && (
+            <div
+              className="square-guide"
+              aria-hidden="true"
+              style={{
+                left: `${squareGuide.left}%`,
+                top: `${squareGuide.top}%`,
+                width: `${squareGuide.width}%`,
+                height: `${squareGuide.height}%`,
+              }}
+            />
+          )}
         </div>
 
         <div className="photo-editor-tools">
@@ -246,9 +289,19 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
           <button type="button" className="btn secondary" onClick={() => rotate(90)}>
             Ruota ↻
           </button>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={applySquareCrop}
+            title="Ritaglia un quadrato centrato, quello che si vede nella lista"
+          >
+            Quadrato
+          </button>
         </div>
         <p className="photo-editor-hint">
-          Trascina il riquadro per ritagliare, gli angoli per ridimensionarlo.
+          Trascina il riquadro per ritagliare, gli angoli per ridimensionarlo. Il tratteggio indica
+          la parte che finisce nella miniatura quadrata della lista: usa «Quadrato» per inquadrare
+          l&apos;oggetto senza tagliarlo.
         </p>
         {error && <p className="error">{error}</p>}
       </div>

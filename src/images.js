@@ -53,14 +53,31 @@ export async function prepareImage(file) {
   }
 }
 
-/** Miniatura JPEG in base64 da inserire nelle celle del foglio Excel. */
-export async function prepareExportThumbnail(blob, maxSide = 240, quality = 0.85) {
+/**
+ * Miniatura JPEG in base64 da inserire nelle celle del foglio Excel.
+ * Con square=true ritaglia al centro un quadrato (come la lista dell'app): la foto
+ * riempie il riquadro senza deformazioni, invece di diventare una striscia stretta.
+ */
+export async function prepareExportThumbnail(blob, maxSide = 240, quality = 0.85, square = false) {
   if (!blob) return null;
   const bitmap = await loadBitmap(blob);
   try {
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
+    let sourceX = 0;
+    let sourceY = 0;
+    let sourceWidth = bitmap.width;
+    let sourceHeight = bitmap.height;
+
+    if (square) {
+      const side = Math.min(bitmap.width, bitmap.height);
+      sourceX = Math.round((bitmap.width - side) / 2);
+      sourceY = Math.round((bitmap.height - side) / 2);
+      sourceWidth = side;
+      sourceHeight = side;
+    }
+
+    const scale = Math.min(1, maxSide / Math.max(sourceWidth, sourceHeight));
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -69,7 +86,7 @@ export async function prepareExportThumbnail(blob, maxSide = 240, quality = 0.85
     ctx.fillRect(0, 0, width, height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bitmap, 0, 0, width, height);
+    ctx.drawImage(bitmap, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, width, height);
     const dataUrl = canvas.toDataURL('image/jpeg', quality);
     return { base64: dataUrl.slice(dataUrl.indexOf(',') + 1), width, height };
   } finally {

@@ -4,13 +4,14 @@ import { prepareExportThumbnail } from './images.js';
 // ExcelJS viene caricato solo quando serve (circa 1 MB), così l'app resta leggera.
 const EXCELJS_URL = 'exceljs.min.js';
 
-// Foglio 1 (elenco)
-const PHOTO_BOX_PX = 108;
-const LIST_PHOTO_SOURCE = 240;
+// Foglio 1 (elenco): miniature quadrate, ritagliate al centro come nella lista dell'app.
+const PHOTO_BOX_PX = 120;
+const LIST_PHOTO_SOURCE = 280;
 
-// Foglio 2 (schede di dettaglio)
-const DETAIL_PHOTO_SOURCE = 640; // qualità più alta: nell'xlsx si vedono grandi
-const DETAIL_IMAGE_MAX_HEIGHT = 220; // px dell'immagine più alta nella scheda
+// Foglio 2 (schede di dettaglio): foto intera, in un riquadro abbastanza grande
+// anche per le immagini verticali (che altrimenti restano strette).
+const DETAIL_PHOTO_SOURCE = 800; // qualità più alta: nell'xlsx si vedono grandi
+const DETAIL_IMAGE_MAX_HEIGHT = 340; // px dell'immagine più alta nella scheda
 const DETAIL_IMAGE_MAX_WIDTH = 320;
 const DETAIL_ROW_PX = 16; // altezza di una riga della scheda
 const DETAIL_TEXT_CHARS = 56; // caratteri per riga nella colonna di testo (B:C)
@@ -125,7 +126,7 @@ export async function exportItemsToXlsx({ items, fields, fileName }) {
   sheet.addRow(headers);
 
   const widths = [7, 30, 10, 52, 14, 14];
-  for (let i = 0; i < maxPhotos; i += 1) widths.push(17);
+  for (let i = 0; i < maxPhotos; i += 1) widths.push(20);
   fields.forEach(() => widths.push(26));
   widths.forEach((width, index) => {
     sheet.getColumn(index + 1).width = width;
@@ -257,17 +258,19 @@ export async function exportItemsToXlsx({ items, fields, fileName }) {
 
     // --- Foglio 1: foto piccole nella riga ---
     if (photos.length) {
-      row.height = 88;
+      row.height = 96;
       for (let index = 0; index < photos.length; index += 1) {
-        const thumb = await prepareExportThumbnail(photos[index].full, LIST_PHOTO_SOURCE, 0.85);
+        const thumb = await prepareExportThumbnail(
+          photos[index].full,
+          LIST_PHOTO_SOURCE,
+          0.85,
+          true
+        );
         if (!thumb) continue;
         const imageId = workbook.addImage({ base64: thumb.base64, extension: 'jpeg' });
-        const ratio = thumb.width / thumb.height;
-        const width = ratio >= 1 ? PHOTO_BOX_PX : Math.round(PHOTO_BOX_PX * ratio);
-        const height = ratio >= 1 ? Math.round(PHOTO_BOX_PX / ratio) : PHOTO_BOX_PX;
         sheet.addImage(imageId, {
           tl: { col: photoColumnsStart + index + 0.08, row: row.number - 1 + 0.06 },
-          ext: { width, height },
+          ext: { width: PHOTO_BOX_PX, height: PHOTO_BOX_PX },
           editAs: 'oneCell',
         });
         photoCount += 1;
