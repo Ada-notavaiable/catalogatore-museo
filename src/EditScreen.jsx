@@ -34,7 +34,7 @@ export default function EditScreen({ initial, suggestedId, fields, onSave, onDel
   const cameraInputRef = useRef(null);
   const galleryInputRef = useRef(null);
 
-  async function addFiles(files) {
+  async function addFiles(files, list = null) {
     if (!files.length) return;
     setError('');
     setImageBusy(files.length > 1 ? `Preparo ${files.length} foto…` : 'Preparo la foto…');
@@ -43,6 +43,8 @@ export default function EditScreen({ initial, suggestedId, fields, onSave, onDel
       for (const file of files) {
         prepared.push(await prepareImage(file));
       }
+      // Il quadrato scelto nell'editor serve solo alla miniatura della lista.
+      if (list && prepared.length === 1) prepared[0].list = list;
       setImages((previous) => [...previous, ...prepared]);
     } catch (err) {
       setError(`Non riesco a leggere una delle immagini: ${err.message}`);
@@ -69,10 +71,10 @@ export default function EditScreen({ initial, suggestedId, fields, onSave, onDel
     addFiles(files);
   }
 
-  async function handlePhotoReady(blob) {
+  async function handlePhotoReady(blob, list = null) {
     const name = photoToEdit?.name || 'foto.jpg';
     setPhotoToEdit(null);
-    await addFiles([new File([blob], name, { type: 'image/jpeg' })]);
+    await addFiles([new File([blob], name, { type: 'image/jpeg' })], list);
   }
 
   function removeImage(imageId) {

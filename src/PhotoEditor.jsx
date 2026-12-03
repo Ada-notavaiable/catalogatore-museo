@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { loadBitmap } from './images.js';
 
 const PREVIEW_MAX = 1400; // lato massimo dell'anteprima (per non pesare sul telefono)
-const EDIT_MAX = 2560; // lato massimo su cui si applica il ritaglio
-const MIN_CROP = 0.08; // ritaglio minimo (8% del lato)
+const EDIT_MAX = 2560; // lato massimo su cui si applica il ritaglio della foto
+const MIN_CROP = 0.08; // ritaglio minimo della foto (8% del lato)
 
 function canvasToJpeg(canvas, quality) {
   return new Promise((resolve, reject) => {
@@ -15,10 +15,85 @@ function canvasToJpeg(canvas, quality) {
   });
 }
 
+/** Quadrato più grande possibile dentro il riquadro, in frazioni dell'immagine. */
+function squareInside(rect, imageWidth, imageHeight) {
+  const width = rect.w * imageWidth;
+  const height = rect.h * imageHeight;
+  const side = Math.max(1, Math.min(width, height));
+  return {
+    x: (rect.x * imageWidth + (width - side) / 2) / imageWidth,
+    y: (rect.y * imageHeight + (height - side) / 2) / imageHeight,
+    w: side / imageWidth,
+    h: side / imageHeight,
+  };
+}
+
+/** Riduce il quadrato perché stia dentro `bounds`, restando quadrato. */
+function fitSquareInside(rect, bounds, imageWidth, imageHeight) {
+  const r = {
+    x: rect.x * imageWidth,
+    y: rect.y * imageHeight,
+    w: rect.w * imageWidth,
+    h: rect.h * imageHeight,
+  };
+  const b = {
+    x: bounds.x * imageWidth,
+    y: bounds.y * imageHeight,
+    w: bounds.w * imageWidth,
+    h: bounds.h * imageHeight,
+  };
+  const left = Math.max(b.x, r.x);
+  const top = Math.max(b.y, r.y);
+  const right = Math.min(b.x + b.w, r.x + r.w);
+  const bottom = Math.min(b.y + b.h, r.y + r.h);
+  const side = Math.max(1, Math.min(right - left, bottom - top));
+  const centerX = (left + right) / 2;
+  const centerY = (top + bottom) / 2;
+  const x = Math.min(Math.max(left, centerX - side / 2), right - side);
+  const y = Math.min(Math.max(top, centerY - side / 2), bottom - side);
+  return {
+    x: x / imageWidth,
+    y: y / imageHeight,
+    w: side / imageWidth,
+    h: side / imageHeight,
+  };
+}
+
+/** Sposta o ridimensiona il riquadro trascinato, senza uscire da `bounds`. */
+function resizeRect(drag, dx, dy, bounds) {
+  const origin = drag.origin;
+  const limit = bounds || { x: 0, y: 0, w: 1, h: 1 };
+  const minSize = Math.min(MIN_CROP, limit.w, limit.h);
+
+  if (drag.mode === 'move') {
+    return {
+      x: Math.min(limit.x + limit.w - origin.w, Math.max(limit.x, origin.x + dx)),
+      y: Math.min(limit.y + limit.h - origin.h, Math.max(limit.y, origin.y + dy)),
+      w: origin.w,
+      h: origin.h,
+    };
+  }
+
+  let left = origin.x;
+  let top = origin.y;
+  let right = origin.x + origin.w;
+  let bottom = origin.y + origin.h;
+  if (drag.mode.includes('w')) left = Math.min(right - minSize, Math.max(limit.x, origin.x + dx));
+  if (drag.mode.includes('e')) {
+    right = Math.max(left + minSize, Math.min(limit.x + limit.w, origin.x + origin.w + dx));
+  }
+  if (drag.mode.includes('n')) top = Math.min(bottom - minSize, Math.max(limit.y, origin.y + dy));
+  if (drag.mode.includes('s')) {
+    bottom = Math.max(top + minSize, Math.min(limit.y + limit.h, origin.y + origin.h + dy));
+  }
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
 export default function PhotoEditor({ file, onCancel, onSave }) {
   const [bitmap, setBitmap] = useState(null);
   const [rotation, setRotation] = useState(0);
   const [crop, setCrop] = useState({ x: 0, y: 0, w: 1, h: 1 });
+  const [square, setSquare] = useState(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -59,6 +134,12 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
   const rotatedWidth = bitmap ? (straight ? bitmap.width : bitmap.height) : 0;
   const rotatedHeight = bitmap ? (straight ? bitmap.height : bitmap.width) : 0;
 
+  // Il quadrato della miniatura parte come il più grande quadrato centrale.
+  useEffect(() => {
+    if (!bitmap) return;
+    setSquare(squareInside({ x: 0, y: 0, w: 1, h: 1 }, rotatedWidth, rotatedHeight));
+  }, [bitmap, rotation, rotatedWidth, rotatedHeight]);
+
   // Anteprima: l'immagine ruotata viene disegnata su un canvas che mantiene le proporzioni.
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -86,7 +167,7 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
     };
   }
 
-  function startDrag(mode, event) {
+  function startDrag(target, mode, event) {
     if (!bitmap || saving) return;
     event.preventDefault();
     event.stopPropagation();
@@ -95,7 +176,12 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
     } catch {
       // alcuni browser rifiutano la cattura su puntatori non attivi: il trascinamento funziona lo stesso
     }
-    dragRef.current = { mode, start: pointToFraction(event), origin: { ...crop } };
+    dragRef.current = {
+      target,
+      mode,
+      start: pointToFraction(event),
+      origin: target === 'crop' ? { ...crop } : { ...(square || crop) },
+    };
   }
 
   function endDrag() {
@@ -109,28 +195,17 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
     const point = pointToFraction(event);
     const dx = point.x - drag.start.x;
     const dy = point.y - drag.start.y;
-    const origin = drag.origin;
 
-    if (drag.mode === 'move') {
-      setCrop({
-        x: Math.min(1 - origin.w, Math.max(0, origin.x + dx)),
-        y: Math.min(1 - origin.h, Math.max(0, origin.y + dy)),
-        w: origin.w,
-        h: origin.h,
-      });
+    if (drag.target === 'crop') {
+      const next = resizeRect(drag, dx, dy, null);
+      setCrop(next);
+      setSquare((current) =>
+        current ? fitSquareInside(current, next, rotatedWidth, rotatedHeight) : current
+      );
       return;
     }
 
-    let left = origin.x;
-    let top = origin.y;
-    let right = origin.x + origin.w;
-    let bottom = origin.y + origin.h;
-    if (drag.mode.includes('w')) left = Math.min(right - MIN_CROP, Math.max(0, origin.x + dx));
-    if (drag.mode.includes('e')) right = Math.max(left + MIN_CROP, Math.min(1, origin.x + origin.w + dx));
-    if (drag.mode.includes('n')) top = Math.min(bottom - MIN_CROP, Math.max(0, origin.y + dy));
-    if (drag.mode.includes('s')) bottom = Math.max(top + MIN_CROP, Math.min(1, origin.y + origin.h + dy));
-
-    setCrop({ x: left, y: top, w: right - left, h: bottom - top });
+    setSquare(fitSquareInside(resizeRect(drag, dx, dy, crop), crop, rotatedWidth, rotatedHeight));
   }
 
   function rotate(delta) {
@@ -138,36 +213,11 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
     setCrop({ x: 0, y: 0, w: 1, h: 1 });
   }
 
-  /** Ritaglia il quadrato più grande possibile dentro il riquadro attuale. */
-  function applySquareCrop() {
-    if (!rotatedWidth || !rotatedHeight) return;
-    const cropWidth = crop.w * rotatedWidth;
-    const cropHeight = crop.h * rotatedHeight;
-    const side = Math.min(cropWidth, cropHeight);
-    const left = crop.x * rotatedWidth + (cropWidth - side) / 2;
-    const top = crop.y * rotatedHeight + (cropHeight - side) / 2;
-    setCrop({
-      x: left / rotatedWidth,
-      y: top / rotatedHeight,
-      w: side / rotatedWidth,
-      h: side / rotatedHeight,
-    });
+  /** Riporta il tratteggio al quadrato più grande dentro l'inquadratura attuale. */
+  function alignSquare() {
+    if (!bitmap) return;
+    setSquare(squareInside(crop, rotatedWidth, rotatedHeight));
   }
-
-  // La miniatura del foglio Inventario usa il quadrato centrale della foto: qui lo mostriamo.
-  const squareGuide = bitmap && rotatedWidth && rotatedHeight
-    ? (() => {
-        const cropWidth = crop.w * rotatedWidth;
-        const cropHeight = crop.h * rotatedHeight;
-        const side = Math.min(cropWidth, cropHeight);
-        return {
-          left: ((crop.x * rotatedWidth + (cropWidth - side) / 2) / rotatedWidth) * 100,
-          top: ((crop.y * rotatedHeight + (cropHeight - side) / 2) / rotatedHeight) * 100,
-          width: (side / rotatedWidth) * 100,
-          height: (side / rotatedHeight) * 100,
-        };
-      })()
-    : null;
 
   async function handleSave() {
     if (!bitmap || saving) return;
@@ -192,7 +242,7 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
       rotatedCtx.drawImage(bitmap, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
       rotatedCtx.restore();
 
-      // 2. ritaglio del riquadro scelto
+      // 2. la foto viene salvata intera: si ritaglia solo il riquadro scelto
       const sourceWidth = Math.max(1, Math.round(crop.w * width));
       const sourceHeight = Math.max(1, Math.round(crop.h * height));
       const sourceX = Math.min(width - sourceWidth, Math.round(crop.x * width));
@@ -222,7 +272,25 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
       );
 
       const blob = await canvasToJpeg(output, 0.95);
-      await onSave(blob);
+
+      // 3. il quadrato della miniatura, riferito alla foto salvata
+      let list = null;
+      if (square) {
+        const relative = {
+          x: (square.x - crop.x) / crop.w,
+          y: (square.y - crop.y) / crop.h,
+          w: square.w / crop.w,
+          h: square.h / crop.h,
+        };
+        list = {
+          x: Math.min(1, Math.max(0, relative.x)),
+          y: Math.min(1, Math.max(0, relative.y)),
+          w: Math.min(1, Math.max(0.02, relative.w)),
+          h: Math.min(1, Math.max(0.02, relative.h)),
+        };
+      }
+
+      await onSave(blob, list);
     } catch (err) {
       setError(`Non riesco a preparare la foto: ${err.message}`);
     } finally {
@@ -260,25 +328,31 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
                 width: `${crop.w * 100}%`,
                 height: `${crop.h * 100}%`,
               }}
-              onPointerDown={(event) => startDrag('move', event)}
+              onPointerDown={(event) => startDrag('crop', 'move', event)}
             >
-              <span className="crop-handle nw" onPointerDown={(event) => startDrag('nw', event)} />
-              <span className="crop-handle ne" onPointerDown={(event) => startDrag('ne', event)} />
-              <span className="crop-handle sw" onPointerDown={(event) => startDrag('sw', event)} />
-              <span className="crop-handle se" onPointerDown={(event) => startDrag('se', event)} />
+              <span className="crop-handle nw" onPointerDown={(event) => startDrag('crop', 'nw', event)} />
+              <span className="crop-handle ne" onPointerDown={(event) => startDrag('crop', 'ne', event)} />
+              <span className="crop-handle sw" onPointerDown={(event) => startDrag('crop', 'sw', event)} />
+              <span className="crop-handle se" onPointerDown={(event) => startDrag('crop', 'se', event)} />
             </div>
           )}
-          {squareGuide && (
+          {square && (
             <div
               className="square-guide"
               aria-hidden="true"
               style={{
-                left: `${squareGuide.left}%`,
-                top: `${squareGuide.top}%`,
-                width: `${squareGuide.width}%`,
-                height: `${squareGuide.height}%`,
+                left: `${square.x * 100}%`,
+                top: `${square.y * 100}%`,
+                width: `${square.w * 100}%`,
+                height: `${square.h * 100}%`,
               }}
-            />
+              onPointerDown={(event) => startDrag('square', 'move', event)}
+            >
+              <span className="guide-handle nw" onPointerDown={(event) => startDrag('square', 'nw', event)} />
+              <span className="guide-handle ne" onPointerDown={(event) => startDrag('square', 'ne', event)} />
+              <span className="guide-handle sw" onPointerDown={(event) => startDrag('square', 'sw', event)} />
+              <span className="guide-handle se" onPointerDown={(event) => startDrag('square', 'se', event)} />
+            </div>
           )}
         </div>
 
@@ -292,16 +366,16 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
           <button
             type="button"
             className="btn secondary"
-            onClick={applySquareCrop}
-            title="Ritaglia un quadrato centrato, quello che si vede nella lista"
+            onClick={alignSquare}
+            title="Riporta la miniatura quadrata al centro e alla dimensione massima"
           >
             Quadrato
           </button>
         </div>
         <p className="photo-editor-hint">
-          Trascina il riquadro per ritagliare, gli angoli per ridimensionarlo. Il tratteggio indica
-          la parte che finisce nella miniatura quadrata della lista: usa «Quadrato» per inquadrare
-          l&apos;oggetto senza tagliarlo.
+          La foto si salva intera: il riquadro chiaro è solo l&apos;inquadratura. Il tratteggio è la
+          miniatura quadrata della lista: spostalo o ridimensionalo dagli angoli per inquadrare
+          l&apos;oggetto senza perdere qualità.
         </p>
         {error && <p className="error">{error}</p>}
       </div>

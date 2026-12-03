@@ -55,24 +55,36 @@ export async function prepareImage(file) {
 
 /**
  * Miniatura JPEG in base64 da inserire nelle celle del foglio Excel.
- * Con square=true ritaglia al centro un quadrato (come la lista dell'app): la foto
- * riempie il riquadro senza deformazioni, invece di diventare una striscia stretta.
+ * Senza `crop` restituisce la foto intera (usata nelle schede).
+ * Con crop='center' prende il quadrato centrale; con crop={x,y,w,h} (frazioni
+ * della foto) prende il quadrato centrale di quel riquadro: la miniatura della
+ * lista resta quadrata senza deformare l'immagine.
  */
-export async function prepareExportThumbnail(blob, maxSide = 240, quality = 0.85, square = false) {
+export async function prepareExportThumbnail(blob, maxSide = 240, quality = 0.85, crop = null) {
   if (!blob) return null;
   const bitmap = await loadBitmap(blob);
   try {
-    let sourceX = 0;
-    let sourceY = 0;
+    let area = { x: 0, y: 0, w: bitmap.width, h: bitmap.height };
+    if (crop && typeof crop === 'object') {
+      area = {
+        x: Math.max(0, Math.min(1, crop.x)) * bitmap.width,
+        y: Math.max(0, Math.min(1, crop.y)) * bitmap.height,
+        w: Math.max(0.01, Math.min(1, crop.w)) * bitmap.width,
+        h: Math.max(0.01, Math.min(1, crop.h)) * bitmap.height,
+      };
+    }
+
+    // la miniatura della lista è quadrata: quadrato centrale dell'area scelta
     let sourceWidth = bitmap.width;
     let sourceHeight = bitmap.height;
-
-    if (square) {
-      const side = Math.min(bitmap.width, bitmap.height);
-      sourceX = Math.round((bitmap.width - side) / 2);
-      sourceY = Math.round((bitmap.height - side) / 2);
+    let sourceX = 0;
+    let sourceY = 0;
+    if (crop) {
+      const side = Math.min(area.w, area.h);
       sourceWidth = side;
       sourceHeight = side;
+      sourceX = area.x + (area.w - side) / 2;
+      sourceY = area.y + (area.h - side) / 2;
     }
 
     const scale = Math.min(1, maxSide / Math.max(sourceWidth, sourceHeight));

@@ -264,7 +264,7 @@ export async function exportItemsToXlsx({ items, fields, fileName }) {
           photos[index].full,
           LIST_PHOTO_SOURCE,
           0.85,
-          true
+          photos[index].list || 'center'
         );
         if (!thumb) continue;
         const imageId = workbook.addImage({ base64: thumb.base64, extension: 'jpeg' });

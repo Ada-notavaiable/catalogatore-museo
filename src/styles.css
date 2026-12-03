@@ -817,7 +817,48 @@ body {
   box-sizing: border-box;
   border: 1px dashed rgba(255, 255, 255, 0.75);
   border-radius: 2px;
-  pointer-events: none;
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.guide-handle {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+}
+
+.guide-handle::after {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  border-radius: 1px;
+  background: rgba(20, 18, 15, 0.35);
+}
+
+.guide-handle.nw {
+  left: -13px;
+  top: -13px;
+  cursor: nwse-resize;
+}
+
+.guide-handle.ne {
+  right: -13px;
+  top: -13px;
+  cursor: nesw-resize;
+}
+
+.guide-handle.sw {
+  left: -13px;
+  bottom: -13px;
+  cursor: nesw-resize;
+}
+
+.guide-handle.se {
+  right: -13px;
+  bottom: -13px;
+  cursor: nwse-resize;
 }
 
 .photo-editor-tools {
