@@ -868,6 +868,28 @@ body {
   gap: 10px;
 }
 
+.crop-box.preview {
+  pointer-events: none;
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: none;
+}
+
+.square-guide.preview {
+  pointer-events: none;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.app-version {
+  width: 100%;
+  margin-top: 2px;
+  text-align: right;
+  font-size: 0.64rem;
+  letter-spacing: 0.02em;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+
 .photo-editor-hint {
   margin: 0;
   font-size: 0.78rem;

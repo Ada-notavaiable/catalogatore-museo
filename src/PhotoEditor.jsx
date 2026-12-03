@@ -59,6 +59,21 @@ function fitSquareInside(rect, bounds, imageWidth, imageHeight) {
   };
 }
 
+/** Rende quadrato il riquadro, ancorandolo all'angolo che si sta trascinando. */
+function makeSquare(rect, mode, imageWidth, imageHeight) {
+  const side = Math.min(rect.w * imageWidth, rect.h * imageHeight);
+  const width = side / imageWidth;
+  const height = side / imageHeight;
+  const x = mode.includes('w') ? rect.x + rect.w - width : rect.x;
+  const y = mode.includes('n') ? rect.y + rect.h - height : rect.y;
+  return {
+    x: Math.max(0, Math.min(1 - width, x)),
+    y: Math.max(0, Math.min(1 - height, y)),
+    w: width,
+    h: height,
+  };
+}
+
 /** Sposta o ridimensiona il riquadro trascinato, senza uscire da `bounds`. */
 function resizeRect(drag, dx, dy, bounds) {
   const origin = drag.origin;
@@ -94,6 +109,10 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
   const [rotation, setRotation] = useState(0);
   const [crop, setCrop] = useState({ x: 0, y: 0, w: 1, h: 1 });
   const [square, setSquare] = useState(null);
+  // 'thumb' = miniatura quadrata (predefinita), 'photo' = ritaglia la foto salvata
+  const [mode, setMode] = useState('thumb');
+  // In modalità foto il ritaglio parte quadrato; si può disattivare per ritagliare a piacere.
+  const [squareCrop, setSquareCrop] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -197,7 +216,10 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
     const dy = point.y - drag.start.y;
 
     if (drag.target === 'crop') {
-      const next = resizeRect(drag, dx, dy, null);
+      const resized = resizeRect(drag, dx, dy, null);
+      const next = squareCrop
+        ? makeSquare(resized, drag.mode, rotatedWidth, rotatedHeight)
+        : resized;
       setCrop(next);
       setSquare((current) =>
         current ? fitSquareInside(current, next, rotatedWidth, rotatedHeight) : current
@@ -209,8 +231,29 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
   }
 
   function rotate(delta) {
-    setRotation((previous) => (previous + delta + 360) % 360);
-    setCrop({ x: 0, y: 0, w: 1, h: 1 });
+    const next = (rotation + delta + 360) % 360;
+    const straightNext = next % 180 === 0;
+    const nextWidth = bitmap ? (straightNext ? bitmap.width : bitmap.height) : 0;
+    const nextHeight = bitmap ? (straightNext ? bitmap.height : bitmap.width) : 0;
+    setRotation(next);
+    setCrop(
+      squareCrop && mode === 'photo'
+        ? squareInside({ x: 0, y: 0, w: 1, h: 1 }, nextWidth, nextHeight)
+        : { x: 0, y: 0, w: 1, h: 1 }
+    );
+  }
+
+  /** Cambia modalità: entrando nel ritaglio foto, il riquadro parte quadrato. */
+  function selectMode(next) {
+    if (next === 'photo' && squareCrop) {
+      setCrop((current) => squareInside(current, rotatedWidth, rotatedHeight));
+    }
+    setMode(next);
+  }
+
+  function toggleSquareCrop() {
+    if (!squareCrop) setCrop((current) => squareInside(current, rotatedWidth, rotatedHeight));
+    setSquareCrop(!squareCrop);
   }
 
   /** Riporta il tratteggio al quadrato più grande dentro l'inquadratura attuale. */
@@ -321,24 +364,28 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
           <canvas ref={canvasRef} className="photo-editor-canvas" />
           {bitmap && (
             <div
-              className="crop-box"
+              className={mode === 'photo' ? 'crop-box' : 'crop-box preview'}
               style={{
                 left: `${crop.x * 100}%`,
                 top: `${crop.y * 100}%`,
                 width: `${crop.w * 100}%`,
                 height: `${crop.h * 100}%`,
               }}
-              onPointerDown={(event) => startDrag('crop', 'move', event)}
+              onPointerDown={mode === 'photo' ? (event) => startDrag('crop', 'move', event) : undefined}
             >
-              <span className="crop-handle nw" onPointerDown={(event) => startDrag('crop', 'nw', event)} />
-              <span className="crop-handle ne" onPointerDown={(event) => startDrag('crop', 'ne', event)} />
-              <span className="crop-handle sw" onPointerDown={(event) => startDrag('crop', 'sw', event)} />
-              <span className="crop-handle se" onPointerDown={(event) => startDrag('crop', 'se', event)} />
+              {mode === 'photo' && (
+                <>
+                  <span className="crop-handle nw" onPointerDown={(event) => startDrag('crop', 'nw', event)} />
+                  <span className="crop-handle ne" onPointerDown={(event) => startDrag('crop', 'ne', event)} />
+                  <span className="crop-handle sw" onPointerDown={(event) => startDrag('crop', 'sw', event)} />
+                  <span className="crop-handle se" onPointerDown={(event) => startDrag('crop', 'se', event)} />
+                </>
+              )}
             </div>
           )}
           {square && (
             <div
-              className="square-guide"
+              className={mode === 'thumb' ? 'square-guide' : 'square-guide preview'}
               aria-hidden="true"
               style={{
                 left: `${square.x * 100}%`,
@@ -346,16 +393,36 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
                 width: `${square.w * 100}%`,
                 height: `${square.h * 100}%`,
               }}
-              onPointerDown={(event) => startDrag('square', 'move', event)}
+              onPointerDown={mode === 'thumb' ? (event) => startDrag('square', 'move', event) : undefined}
             >
-              <span className="guide-handle nw" onPointerDown={(event) => startDrag('square', 'nw', event)} />
-              <span className="guide-handle ne" onPointerDown={(event) => startDrag('square', 'ne', event)} />
-              <span className="guide-handle sw" onPointerDown={(event) => startDrag('square', 'sw', event)} />
-              <span className="guide-handle se" onPointerDown={(event) => startDrag('square', 'se', event)} />
+              {mode === 'thumb' && (
+                <>
+                  <span className="guide-handle nw" onPointerDown={(event) => startDrag('square', 'nw', event)} />
+                  <span className="guide-handle ne" onPointerDown={(event) => startDrag('square', 'ne', event)} />
+                  <span className="guide-handle sw" onPointerDown={(event) => startDrag('square', 'sw', event)} />
+                  <span className="guide-handle se" onPointerDown={(event) => startDrag('square', 'se', event)} />
+                </>
+              )}
             </div>
           )}
         </div>
 
+        <div className="photo-editor-tools">
+          <button
+            type="button"
+            className={mode === 'photo' ? 'btn primary' : 'btn secondary'}
+            onClick={() => selectMode('photo')}
+          >
+            Ritaglia foto
+          </button>
+          <button
+            type="button"
+            className={mode === 'thumb' ? 'btn primary' : 'btn secondary'}
+            onClick={() => selectMode('thumb')}
+          >
+            Miniatura
+          </button>
+        </div>
         <div className="photo-editor-tools">
           <button type="button" className="btn secondary" onClick={() => rotate(-90)}>
             ↺ Ruota
@@ -363,19 +430,36 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
           <button type="button" className="btn secondary" onClick={() => rotate(90)}>
             Ruota ↻
           </button>
-          <button
-            type="button"
-            className="btn secondary"
-            onClick={alignSquare}
-            title="Riporta la miniatura quadrata al centro e alla dimensione massima"
-          >
-            Quadrato
-          </button>
+          {mode === 'photo' ? (
+            <button
+              type="button"
+              className={squareCrop ? 'btn primary' : 'btn secondary'}
+              onClick={toggleSquareCrop}
+              title={
+                squareCrop
+                  ? 'Disattiva il ritaglio quadrato e ritaglia a piacere'
+                  : 'Riattiva il ritaglio quadrato'
+              }
+            >
+              Quadrato
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={alignSquare}
+              title="Riporta la miniatura quadrata al centro e alla dimensione massima"
+            >
+              Quadrato
+            </button>
+          )}
         </div>
         <p className="photo-editor-hint">
-          La foto si salva intera: il riquadro chiaro è solo l&apos;inquadratura. Il tratteggio è la
-          miniatura quadrata della lista: spostalo o ridimensionalo dagli angoli per inquadrare
-          l&apos;oggetto senza perdere qualità.
+          {mode === 'photo'
+            ? squareCrop
+              ? 'Ritaglio quadrato attivo: trascina il riquadro o i suoi angoli. Il pulsante «Quadrato» lo disattiva e ti lascia ritagliare a piacere.'
+              : 'Ritaglio libero: trascina gli angoli per tagliare i bordi. «Quadrato» riattiva il ritaglio quadrato.'
+            : 'Il tratteggio è la miniatura quadrata della lista: spostalo o ridimensionalo dagli angoli; la foto viene salvata intera.'}
         </p>
         {error && <p className="error">{error}</p>}
       </div>

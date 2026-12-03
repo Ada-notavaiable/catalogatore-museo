@@ -261,6 +261,9 @@ export default function App() {
             {exporting ? 'Preparo…' : 'Esporta XLSX'}
           </button>
         </div>
+        <span className="app-version" title={`Build del ${__APP_BUILT__}`}>
+          v{__APP_VERSION__}
+        </span>
       </header>
 
       <input
